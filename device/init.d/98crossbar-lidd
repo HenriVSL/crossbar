@@ -1,0 +1,5 @@
+#!/system/bin/sh
+# CrossBar: slide closed -> sleep, slide opened -> wake (see crossbar/lidd/jni/lidd.c)
+if [ -x /system/xbin/crossbar-lidd ]; then
+    /sbin/setsid /system/xbin/crossbar-lidd </dev/null >/dev/null 2>&1 &
+fi

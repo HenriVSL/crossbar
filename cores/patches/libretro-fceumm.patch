@@ -1,0 +1,20 @@
+diff --git a/src/drivers/libretro/libretro.c b/src/drivers/libretro/libretro.c
+index e9f5247..e1e5c1c 100644
+--- a/src/drivers/libretro/libretro.c
++++ b/src/drivers/libretro/libretro.c
+@@ -3508,7 +3508,14 @@ void retro_run(void)
+       HDNes_FrameEnd();
+ #endif
+ 
+-   retro_run_blit(gfx);
++   {
++      /* CrossBar patch: skip the palette blit when the frontend hides this frame (fast-forward) */
++      int av = 3;
++      if (environ_cb(RETRO_ENVIRONMENT_GET_AUDIO_VIDEO_ENABLE, &av) && !(av & 1))
++         video_cb(NULL, 256, 240, 256 * sizeof(bpp_t));
++      else
++         retro_run_blit(gfx);
++   }
+ 
+    stereo_filter_apply(sound, ssize);
+ #ifdef HAVE_HDPACK

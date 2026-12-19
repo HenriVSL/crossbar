@@ -1,0 +1,87 @@
+#!/system/bin/sh
+# CrossBar device setup, run by init.d on every boot (idempotent, cheap when already done).
+# init.d runs before zygote starts, so framework patches made here are used by this boot.
+#
+#  - lock screen removed: KeyguardViewMediator.showLocked() -> return-void (crossbar-dexpatch)
+#  - gamepad keys don't wake the phone while the slide is closed (lidd wakes on them when open)
+#  - SD card stays mounted on the phone while USB is plugged in (Sony USB UX auto mass storage off)
+#  then, once Android is up (detached): root grant for CrossBar in Superuser, no Superuser toasts,
+#  CrossBar as the only home app (first install only), auto-rotate off, ROM folders on the SD card.
+# Originals are kept in /data/local/*.orig.
+TAG=crossbar-setup
+PKG=org.crossbar.launcher
+
+if [ "$1" != "--late" ]; then
+    # sysinit runs init.d with /system mounted read-only: open it for our edits, close it after
+    mount -o remount,rw /system
+    # 1. lock screen
+    J=/system/framework/android.policy.jar
+    if [ -x /system/xbin/crossbar-dexpatch ]; then
+        /system/xbin/crossbar-dexpatch $J /data/local/tmp/crossbar-policy.jar \
+            'Lcom/android/internal/policy/impl/KeyguardViewMediator;' showLocked >/dev/null 2>&1
+        if [ $? -eq 0 ]; then
+            [ -f /data/local/android.policy.jar.orig ] || cp $J /data/local/android.policy.jar.orig
+            cat /data/local/tmp/crossbar-policy.jar > $J
+            rm -f /data/local/tmp/crossbar-policy.jar /data/dalvik-cache/system@framework@android.policy.jar@classes.dex
+            log -t $TAG "lock screen removed from android.policy.jar"
+        fi
+    fi
+
+    # 2. gamepad keys: no wake while closed
+    KL=/system/usr/keylayout/keypad-zeus.kl
+    if grep -qE '^key +(103|105|106|108|304|305|307|308|310|311|226) .*WAKE_DROPPED' $KL; then
+        [ -f /data/local/keypad-zeus.kl.orig ] || cp $KL /data/local/keypad-zeus.kl.orig
+        sed -i -r '/^key +(103|105|106|108|304|305|307|308|310|311|226) /s/ +WAKE_DROPPED//' $KL
+        log -t $TAG "gamepad keys no longer wake the phone"
+    fi
+
+    # 3. SD card: no automatic USB mass storage
+    U=/data/data/com.sonyericsson.usbux/shared_prefs/com.sonyericsson.usbux_preferences.xml
+    if [ -f $U ] && grep -q 'auto_mount_for_msc" value="true"' $U; then
+        [ -f /data/local/usbux_prefs.bak ] || cp $U /data/local/usbux_prefs.bak
+        sed -i 's/name="auto_mount_for_msc" value="true"/name="auto_mount_for_msc" value="false"/' $U
+    fi
+
+    sync
+    mount -o remount,ro /system
+    /sbin/setsid /system/bin/sh "$0" --late </dev/null >/dev/null 2>&1 &
+    exit 0
+fi
+
+# ---- late part: needs the framework ----
+i=0
+while [ "$(getprop sys.boot_completed)" != "1" ] && [ $i -lt 300 ]; do sleep 2; i=$((i + 1)); done
+sleep 5
+# init.d gets a bare environment; pm/am (Java tools) need Android's (BOOTCLASSPATH etc.): borrow zygote's
+ZPID=$(pidof zygote)
+[ -n "$ZPID" ] && eval "$(tr '\0' '\n' < /proc/$ZPID/environ | grep -E '^[A-Z_]+=' | grep -v '^ANDROID_PROPERTY_WORKSPACE=' | sed 's/^/export /')"
+UID_=$(dumpsys package $PKG | grep -m1 -oE 'userId=[0-9]+' | cut -d= -f2)
+[ -n "$UID_" ] || exit 0          # CrossBar not installed
+
+SUDB=/data/data/com.noshufou.android.su/databases/permissions.sqlite
+if [ -f $SUDB ]; then
+    out=$(sqlite3 $SUDB "delete from apps where package='$PKG' and uid<>$UID_;
+        insert or ignore into apps (uid,package,name,exec_uid,exec_cmd,allow,notifications,logging,dirty)
+        values ($UID_,'$PKG','CrossBar',0,'/system/bin/sh',1,0,0,0);
+        update prefs set value='0' where key='notifications';" 2>&1)
+    log -t $TAG "root grant for uid $UID_: ${out:-ok}"
+fi
+
+if [ ! -f /data/local/crossbar-setup.done ]; then
+    # the zip moves Zeam out of /system; if it is still installed (adb setup), disable it instead
+    if pm path org.zeam 2>/dev/null | grep -q package; then
+        out=$(pm disable org.zeam 2>&1)          # undo: pm enable org.zeam
+        log -t $TAG "zeam: $out"
+    fi
+    sqlite3 /data/data/com.android.providers.settings/databases/settings.db \
+        "update system set value='0' where name='accelerometer_rotation';"
+    touch /data/local/crossbar-setup.done
+    log -t $TAG "first-boot setup done"
+    am start -a android.intent.action.MAIN -c android.intent.category.HOME >/dev/null 2>&1
+fi
+
+# ROM folders (SD card may mount late)
+i=0
+while [ ! -w /mnt/sdcard ] && [ $i -lt 60 ]; do sleep 2; i=$((i + 1)); done
+mkdir -p /mnt/sdcard/NES /mnt/sdcard/SNES /mnt/sdcard/GBA \
+         /mnt/sdcard/CrossBar/system /mnt/sdcard/CrossBar/saves /mnt/sdcard/CrossBar/states 2>/dev/null

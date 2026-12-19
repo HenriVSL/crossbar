@@ -1,0 +1,13 @@
+diff --git a/jni/Android.mk b/jni/Android.mk
+index 7c9b974..d64cc14 100644
+--- a/jni/Android.mk
++++ b/jni/Android.mk
+@@ -19,6 +19,7 @@ endif
+ include $(CLEAR_VARS)
+ LOCAL_MODULE    := retro
+ LOCAL_SRC_FILES := $(SOURCES_C)
+-LOCAL_CFLAGS    := $(COREFLAGS)
++LOCAL_CFLAGS    := $(COREFLAGS) -O3 -fomit-frame-pointer
++LOCAL_ARM_MODE  := arm   # CrossBar: ARM (not Thumb -Os) for speed on Scorpion
+ LOCAL_LDFLAGS   := -Wl,-version-script=$(LIBRETRO_DIR)/link.T
+ include $(BUILD_SHARED_LIBRARY)

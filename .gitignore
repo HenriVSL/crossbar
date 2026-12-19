@@ -1,0 +1,17 @@
+# build output
+/out/
+/out-*/
+/toolchain
+**/obj/
+**/libs/
+*.log
+
+# signing key: keep your own copy, never commit it
+*.keystore
+
+# core sources are fetched by cores/fetch-cores.sh at the commits in cores/cores.lock
+/cores/*/
+!/cores/patches/
+
+# local test helpers
+.device.lock

@@ -1,0 +1,32 @@
+#!/system/bin/sh
+# CrossBar CPU settings at boot (written by the launcher's Performance menu via su).
+# /data/local/crossbar-cpu.conf:   MAX=<kHz>  GOV=<governor>   (shell syntax)
+# Safety: if the phone fails to stay up 5 minutes after applying the settings on two
+# consecutive boots, the config is renamed to .disabled and the stock speed is kept.
+#
+# init.d runs synchronously during boot (init waits for it), so the delayed part runs
+# in a detached session (setsid, like lidd) - a plain "( ... ) &" kept boot waiting 5 min.
+CONF=/data/local/crossbar-cpu.conf
+CNT=/data/local/crossbar-cpu.fails
+CPU=/sys/devices/system/cpu/cpu0/cpufreq
+
+if [ "$1" != "--delayed" ]; then
+    [ -f $CONF ] || exit 0
+    n=$(cat $CNT 2>/dev/null); n=${n:-0}
+    if [ "$n" -ge 2 ]; then
+        log -t crossbar-cpu "settings disabled after $n unstable boots"
+        mv $CONF $CONF.disabled; rm -f $CNT
+        exit 0
+    fi
+    echo $((n + 1)) > $CNT
+    /sbin/setsid /system/bin/sh "$0" --delayed </dev/null >/dev/null 2>&1 &
+    exit 0
+fi
+
+sleep 60                      # let boot finish at stock speed first
+. $CONF
+[ -n "$GOV" ] && echo "$GOV" > $CPU/scaling_governor
+[ -n "$MAX" ] && echo "$MAX" > $CPU/scaling_max_freq
+log -t crossbar-cpu "applied MAX=$MAX GOV=$GOV"
+sleep 240
+rm -f $CNT                    # survived 5 minutes: settings are considered stable

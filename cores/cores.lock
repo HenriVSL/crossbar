@@ -1,0 +1,4 @@
+# name             upstream                                         pinned commit
+libretro-fceumm    https://github.com/libretro/libretro-fceumm.git  fb919fb6fa881aaa6279b765d480220579e5c606
+snes9x2005         https://github.com/libretro/snes9x2005.git       a79dfe9047e7fec58808aefe48ad2bf499c7af11
+gpsp               https://github.com/libretro/gpsp.git             6d362f608b1ea758062c8a0720f921946229ecf6
